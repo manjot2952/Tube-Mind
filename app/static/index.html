@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TubeMind</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 32px 16px; }
+  h1 { margin: 0 0 4px; }
+  form { display: flex; gap: 8px; margin: 16px 0; }
+  input { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid #8886; border-radius: 8px; }
+  button { font: inherit; padding: 10px 16px; border: 0; border-radius: 8px; background: #c4302b; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #status { min-height: 1.5em; opacity: .75; }
+  article { border-top: 1px solid #8884; padding: 12px 0; }
+  .q { font-weight: 600; }
+  .a, details p { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>TubeMind</h1>
+<p>Ask questions about a YouTube video.</p>
+<form id="load">
+  <input id="url" placeholder="Paste a YouTube link" required>
+  <button>Load video</button>
+</form>
+<p id="status" role="status"></p>
+<form id="ask" hidden>
+  <input id="question" placeholder="Ask about this video" required maxlength="2000">
+  <button>Ask</button>
+</form>
+<div id="log"></div>
+<script>
+const $ = id => document.getElementById(id);
+let videoId = null;
+
+async function post(path, body) {
+  const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed.");
+  return data;
+}
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function onSubmit(formId, busy, action) {
+  $(formId).addEventListener("submit", async event => {
+    event.preventDefault();
+    const buttons = document.querySelectorAll("button");
+    buttons.forEach(b => b.disabled = true);
+    $("status").textContent = busy;
+    try { await action(); }
+    catch (err) { $("status").textContent = err.message; }
+    finally { buttons.forEach(b => b.disabled = false); }
+  });
+}
+
+onSubmit("load", "Reading the transcript and building the index…", async () => {
+  videoId = null;
+  $("ask").hidden = true;
+  $("log").replaceChildren();
+  const data = await post("/api/videos", {url: $("url").value});
+  videoId = data.video_id;
+  $("ask").hidden = false;
+  $("status").textContent = `Ready: ${data.chunks} chunks indexed.`;
+});
+
+onSubmit("ask", "Thinking…", async () => {
+  const question = $("question").value;
+  const data = await post("/api/ask", {video_id: videoId, question});
+  const item = document.createElement("article");
+  const sources = document.createElement("details");
+  sources.append(el("summary", "Transcript excerpts used"));
+  data.sources.forEach(s => sources.append(el("p", `[${s.chunk}] ${s.text}`)));
+  item.append(el("p", question, "q"), el("p", data.answer, "a"), sources);
+  $("log").prepend(item);
+  $("question").value = "";
+  $("status").textContent = "";
+});
+</script>
+</body>
+</html>
